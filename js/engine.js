@@ -282,21 +282,25 @@ export class Engine {
   bandLevels() { return Array.from(this.bandSm, (e) => this.spl(e)); }
   bandPeaks() { return Array.from(this.bandPk, (e) => this.spl(e)); }
 
-  // Average band energy over the last `sec` seconds, skipping near-silent seconds.
+  // Average band energy over the last `sec` seconds. Only "music" seconds count:
+  // near-silence, and quiet gaps (talking, tuning, applause tails) more than
+  // 12 dB below the loud part of the window are skipped.
   bandAverage(sec) {
     const rows = this.bandSeconds.slice(-sec);
-    const gate = 1e-8; // about -80 dBFS
+    const tots = rows.map((r) => r.reduce((s, v) => s + v, 0));
+    const sorted = tots.filter((t) => t > 1e-8).sort((a, b) => a - b);
+    if (!sorted.length) return null;
+    const p80 = sorted[Math.floor((sorted.length - 1) * 0.8)];
+    const gate = Math.max(1e-8, p80 / 10 ** 1.2);
     const sum = new Float64Array(THIRD_OCT.length);
     let used = 0;
-    for (const r of rows) {
-      let tot = 0;
-      for (const v of r) tot += v;
-      if (tot < gate) continue;
+    rows.forEach((r, i) => {
+      if (tots[i] < gate) return;
       for (let j = 0; j < r.length; j++) sum[j] += r[j];
       used++;
-    }
+    });
     if (!used) return null;
-    return { db: Array.from(sum, (e) => this.spl(e / used)), seconds: used };
+    return { db: Array.from(sum, (e) => this.spl(e / used)), seconds: used, skipped: rows.length - used };
   }
 
   // Peak-to-average ratio over the last `sec` seconds (dB).

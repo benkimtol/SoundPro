@@ -162,3 +162,27 @@ textarea { width: 100%; resize: vertical; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 .top .btn { white-space: nowrap; padding: 0 14px; }
 @media (max-width: 400px) { .pill:not(.live) { display: none; } .brand { font-size: 17px; } }
+.seg.wide { display: flex; width: 100%; margin-bottom: 4px; }
+.seg.wide button { flex: 1; }
+.adv .hear { color: var(--ink); font-style: italic; margin: 2px 0 4px; }
+.adv .tag { display: inline-block; font-size: 12px; font-weight: 700; color: var(--acc-ink); background: var(--acc); border-radius: 6px; padding: 1px 8px; margin-bottom: 6px; }
+.adv .acts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.more summary { cursor: pointer; color: var(--acc); min-height: 44px; display: flex; align-items: center; }
+details.more canvas { margin-top: 6px; }
+.fix { border: 1px solid var(--acc); }
+.fix.better { border-color: var(--ok); }
+.fix.worse { border-color: var(--bad); }
+.fix .res { font-size: 20px; font-weight: 700; }
+.fix.better .res { color: var(--ok); }
+.fix.worse .res { color: var(--bad); }
+.prog { height: 8px; background: var(--bg); border-radius: 4px; overflow: hidden; margin: 8px 0; }
+.prog i { display: block; height: 100%; background: var(--acc); }
+.sc .cardHead b { font-size: 17px; }
+.sc .ok { color: var(--ok); font-weight: 600; }
+.sc ul { margin: 8px 0 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.sc li { padding: 8px 10px; background: var(--bg); border-radius: 8px; font-size: 15px; border-left: 4px solid var(--s1); }
+.sc li.s2 { border-left-color: var(--s2); }
+.sc li.s3 { border-left-color: var(--s3); }
+.sc li b { display: block; }
+.sc li i { display: block; color: var(--mute); font-size: 14px; }
+.update { display: block; width: 100%; border: 0; background: var(--acc); color: var(--acc-ink); font-weight: 600; min-height: 44px; cursor: pointer; }

@@ -27,6 +27,7 @@
 </header>
 
 <div class="banner" id="alarm" hidden></div>
+<button class="update" id="updBar" hidden>New version available. Tap to update.</button>
 <div class="note" id="info" hidden></div>
 
 <main>
@@ -102,26 +103,45 @@
 
   <!-- ADVICE -->
   <section class="view" id="v-advice">
-    <div class="row wrap">
-      <label class="field">Compare with
-        <select id="selTarget"></select>
-      </label>
-      <label class="field">Listen over
-        <select id="selWin"><option value="10">Last 10 s</option><option value="20" selected>Last 20 s</option><option value="45">Last 45 s</option></select>
-      </label>
-      <button class="btn" id="btnFreeze">Freeze</button>
+    <div class="seg wide" id="segMode" role="group" aria-label="Advice mode">
+      <button data-v="mix">Full mix</button><button data-v="sc">Sound check</button>
     </div>
-    <div class="card">
-      <div class="cardHead"><h3>Tonal balance vs target</h3><span class="small" id="aBasis"></span></div>
-      <div id="balance" class="balance"></div>
+
+    <div id="mixMode">
+      <div class="row wrap">
+        <label class="field">Compare with
+          <select id="selTarget"></select>
+        </label>
+        <label class="field">Listen over
+          <select id="selWin"><option value="10">Last 10 s</option><option value="20" selected>Last 20 s</option><option value="45">Last 45 s</option></select>
+        </label>
+        <button class="btn" id="btnFreeze">Freeze</button>
+      </div>
+      <div id="fixCheck"></div>
+      <div id="adviceList"></div>
+      <div class="card">
+        <div class="cardHead"><h3>Tonal balance vs target</h3><span class="small" id="aBasis"></span></div>
+        <div id="balance" class="balance"></div>
+        <details class="more"><summary>Show every band</summary><canvas id="cDev" height="170"></canvas>
+          <p class="small">Bars above the line: more than the target. Orange bars are more than 3 dB off.</p></details>
+      </div>
+      <div class="card">
+        <h3>Reference for this venue</h3>
+        <p class="small">The best target is a sound you like, measured with this phone in this room. Play a well-mixed song through the PA, or wait for a moment when the band sounds right, then save it.</p>
+        <div class="row wrap"><button class="btn" id="btnSaveRef">Save last 20 s as reference</button><span class="small" id="refInfo"></span></div>
+      </div>
+      <p class="small">Suggestions are a starting point, not rules. Make one change at a time, tap “I made this change”, and let the app tell you if it helped.</p>
     </div>
-    <div id="adviceList"></div>
-    <div class="card">
-      <h3>Reference for this venue</h3>
-      <p class="small">The best target is a sound you like, measured with this phone in this room. Play a well-mixed song through the PA, or wait for a moment when the band sounds right, then save it.</p>
-      <div class="row wrap"><button class="btn" id="btnSaveRef">Save last 20 s as reference</button><span class="small" id="refInfo"></span></div>
+
+    <div id="scMode" hidden>
+      <div class="card">
+        <h3>Sound check, one player at a time</h3>
+        <p class="small">Ask each player to play or sing <b>alone, at show level</b>, for 10 seconds while everyone else stays quiet. Tap <b>Check</b> next to their name as they start. The app then gives EQ advice per instrument, compares players of the same kind, and uses these results to say who is causing problems in the full mix.</p>
+      </div>
+      <div id="scList"></div>
+      <div id="scMatch"></div>
+      <button class="btn small" id="btnScClear">Clear sound check for this venue</button>
     </div>
-    <p class="small">Suggestions are a starting point, not rules. Make one change at a time, then listen again.</p>
   </section>
 
   <!-- BAND -->

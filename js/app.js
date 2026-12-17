@@ -1,9 +1,10 @@
 // SoundPro UI: wires the audio engine to the screens.
 import { Engine } from './engine.js';
 import { THIRD_OCT, fmtHz, fmtHzLong } from './dsp.js';
-import { advise, TARGETS, TYPES, ZONES } from './advisor.js';
+import { advise, TARGETS, TYPES, ZONES, targetCurve, deviation, regionValues } from './advisor.js';
+import { instrumentAdvice, levelMatching } from './soundcheck.js';
 
-const VERSION = '1.0.0';
+const VERSION = '1.1.0'; // keep in step with version.json and CACHE in sw.js
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const uid = () => Math.random().toString(36).slice(2, 9);
@@ -22,7 +23,7 @@ function load() {
   return {
     settings: {
       offset: 115, limit: 96, limitWin: 15, vibrate: true, wake: true, bright: false, demoListen: false,
-      weighting: 'A', tw: 'F', histN: 120, target: 'acoustic', advWin: 20, ...(s.settings || {}),
+      weighting: 'A', tw: 'F', histN: 120, target: 'acoustic', advWin: 20, advMode: 'mix', ...(s.settings || {}),
     },
     members: s.members?.length ? s.members : DEFAULT_MEMBERS,
     venues: s.venues?.length ? s.venues : [{ id: venueId, name: 'My venue', notes: '', reference: null }],
@@ -96,7 +97,7 @@ function route() {
   document.querySelectorAll('#tabs a').forEach((a) => a.classList.toggle('on', a.dataset.v === view));
   updateStartPanel();
   if (view === 'meter') drawHistory();
-  if (view === 'advice') updateAdvice(true);
+  if (view === 'advice') renderAdviceMode();
   if (view === 'band') renderBand();
   if (view === 'setup') renderSetup();
 }
@@ -147,7 +148,7 @@ engine.on((type) => {
     keepAwake(!!k);
     if (!k) { $('alarm').hidden = true; }
   }
-  if (type === 'second' && view === 'meter') drawHistory();
+  if (type === 'second') { if (view === 'meter') drawHistory(); soundCheckSecond(); }
   if (type === 'ended') showInfo('Recording finished. The last results are kept on screen.');
 });
 
@@ -334,7 +335,16 @@ function updateFeedbackList(cands) {
 $('btnFbClear').onclick = () => { engine.feedback.log = []; logSig = 'x'; };
 
 // ---------- ADVICE ----------
-let frozen = false, lastAdvice = 0;
+let frozen = false, lastAdvice = 0, shownIds = new Set(), fixTrack = null, scCapture = null;
+const profiles = () => (venue().profiles ||= {});
+
+seg('segMode', 'advMode', () => { renderAdviceMode(); });
+function renderAdviceMode() {
+  $('mixMode').hidden = S.advMode === 'sc';
+  $('scMode').hidden = S.advMode !== 'sc';
+  if (S.advMode === 'sc') renderSoundCheck(); else updateAdvice(true);
+}
+
 function renderTargets() {
   const v = venue();
   const opts = Object.entries(TARGETS).map(([k, t]) => [k, t.name]);
@@ -355,7 +365,20 @@ $('btnSaveRef').onclick = async () => {
   save(); renderTargets(); updateAdvice(true);
 };
 
+const target = () => targetCurve({ ...S, reference: venue().reference });
+let lastRes = null;
+
+function adviceCard(a, i) {
+  const canCheck = a.region && engine.running;
+  return `<div class="card adv s${a.sev}">${i === 0 ? '<span class="tag">Start here</span>' : ''}<h3>${esc(a.title)}</h3>
+    ${a.hear ? `<p class="hear">Sounds like: ${esc(a.hear)}</p>` : ''}<p>${esc(a.what)}</p>
+    <ul>${a.fixes.map((f) => `<li><b>${esc(f.who)}</b>${esc(f.text)}</li>`).join('')}</ul>
+    ${canCheck ? `<div class="acts"><button class="btn small" data-fix="${esc(a.id)}">I made this change: check it</button></div>` : ''}</div>`;
+}
+
 function updateAdvice(force) {
+  if (S.advMode === 'sc') return;
+  renderFixCheck();
   if (frozen && !force) return;
   const now = performance.now();
   if (!force && now - lastAdvice < 2000) return;
@@ -364,7 +387,8 @@ function updateAdvice(force) {
   const avg = engine.bandAverage(S.advWin);
   if (!avg) {
     $('aBasis').textContent = '';
-    $('balance').innerHTML = '<p class="small">Waiting for sound…</p>';
+    $('balance').innerHTML = '<p class="small">Waiting for music…</p>';
+    adviceHtml = '';
     $('adviceList').innerHTML = `<div class="card good"><p class="small">${engine.running ? 'Listening… advice appears after a few seconds of music.' : 'Start the mic, the demo band or a recording to get mix advice.'}</p></div>`;
     return;
   }
@@ -372,11 +396,15 @@ function updateAdvice(force) {
     bands: avg.db,
     settings: { ...S, reference: venue().reference },
     members: state.members,
+    profiles: profiles(),
     leq: engine.seconds.length >= 30 ? engine.leq(S.limitWin * 60) : null,
     crest: engine.crest(S.advWin),
     feedback: engine.feedback.active(),
+    prev: shownIds,
   });
-  $('aBasis').textContent = `Based on ${avg.seconds} s of sound`;
+  lastRes = res;
+  shownIds = new Set(res.items.map((a) => a.id));
+  $('aBasis').textContent = `Based on ${avg.seconds} s of music` + (avg.skipped ? `, ${avg.skipped} quiet s skipped` : '');
   $('balance').innerHTML = res.regions.map((r) => {
     const d = Math.max(-10, Math.min(10, r.dev));
     const l = d < 0 ? 50 + d * 5 : 50, wd = Math.abs(d) * 5;
@@ -384,11 +412,138 @@ function updateAdvice(force) {
       <div class="trk"><div class="v ${d > 3 ? 'hi' : ''}" style="left:${l}%;width:${Math.max(wd, 0.6)}%"></div></div>
       <span class="num">${r.dev > 0 ? '+' : ''}${r.dev.toFixed(1)}</span></div>`;
   }).join('') + '<p class="small">Shaded middle = within ±3 dB of the target. Right of centre = too much, left = too little.</p>';
-  $('adviceList').innerHTML = res.items.length
-    ? res.items.map((a) => `<div class="card adv s${a.sev}"><h3>${esc(a.title)}</h3><p>${esc(a.what)}</p>
-        <ul>${a.fixes.map((f) => `<li><b>${esc(f.who)}</b>${esc(f.text)}</li>`).join('')}</ul></div>`).join('')
-    : '<div class="card good"><b>Sounds balanced</b><span class="small">Nothing stands out against the target. Trust your ears for the fine balance.</span></div>';
+  drawDev(res.dev);
+  const items = res.items;
+  const hasProfiles = Object.keys(profiles()).length > 0;
+  const html = (items.length
+    ? items.slice(0, 3).map(adviceCard).join('') +
+      (items.length > 3 ? `<details class="more card"><summary>${items.length - 3} more suggestion${items.length > 4 ? 's' : ''}</summary>${items.slice(3).map((a) => adviceCard(a, 1)).join('')}</details>` : '')
+    : '<div class="card good"><b>Sounds balanced</b><span class="small">Nothing stands out against the target. Trust your ears for the fine balance.</span></div>') +
+    (hasProfiles ? '' : '<p class="small">Tip: run a Sound check (switch at the top) so the advice can name exactly which player is causing each problem.</p>');
+  // Only redraw when the advice changed, so a tap never lands on a vanishing button.
+  if (html !== adviceHtml) { $('adviceList').innerHTML = html; adviceHtml = html; }
 }
+let adviceHtml = '';
+
+$('adviceList').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-fix]');
+  if (!b || !lastRes) return;
+  const a = lastRes.items.find((x) => x.id === b.dataset.fix);
+  if (!a) return;
+  fixTrack = { id: a.id, title: a.title, region: a.region, before: a.dev, start: engine.seconds.length, need: Math.max(10, S.advWin), result: null };
+  renderFixCheck(true);
+  scrollTo({ top: 0, behavior: 'smooth' });
+});
+
+let fixSig = '';
+function renderFixCheck(force) {
+  const el = $('fixCheck');
+  if (!fixTrack) { if (fixSig) { el.innerHTML = ''; fixSig = ''; } return; }
+  const t = fixTrack;
+  const n = engine.seconds.length - t.start;
+  if (!t.result && n >= t.need) {
+    const avg = engine.bandAverage(Math.min(n, 120));
+    if (avg) {
+      const after = regionValues(deviation(avg.db, target())).find((r) => r.id === t.region).dev;
+      const gain = Math.abs(t.before) - Math.abs(after);
+      t.result = { after, kind: gain >= 1.5 ? 'better' : gain <= -1.5 ? 'worse' : 'same' };
+    }
+  }
+  const sig = t.id + n + JSON.stringify(t.result) + engine.running;
+  if (sig === fixSig && !force) return;
+  fixSig = sig;
+  const r = t.result;
+  const fmtD = (d) => (d > 0 ? '+' : '') + d.toFixed(1) + ' dB';
+  el.innerHTML = `<div class="card fix ${r ? r.kind : ''}">
+    <div class="cardHead"><h3>Checking your fix: ${esc(t.title)}</h3><button class="btn small" id="fixClose">Close</button></div>
+    ${r ? `<div class="res">${r.kind === 'better' ? 'Better' : r.kind === 'worse' ? 'Worse' : 'No real change'}</div>
+      <p class="small">Before ${fmtD(t.before)}, now ${fmtD(r.after)} vs target. ${r.kind === 'better' ? 'Keep it.' : r.kind === 'worse' ? 'Undo the change and try the next suggestion.' : 'Try a bigger change, or the next suggestion on the list.'}</p>
+      <button class="btn small" id="fixNote">Add to venue notes</button>`
+    : engine.running ? `<p class="small">Keep the band playing. Listening to the new sound: ${Math.min(n, t.need)} of ${t.need} s.</p><div class="prog"><i style="width:${(100 * Math.min(n, t.need)) / t.need}%"></i></div>`
+      : '<p class="small">Start listening again to finish the check.</p>'}
+  </div>`;
+}
+$('fixCheck').addEventListener('click', (e) => {
+  if (e.target.id === 'fixClose') { fixTrack = null; renderFixCheck(); }
+  if (e.target.id === 'fixNote' && fixTrack?.result) {
+    const t = fixTrack, r = t.result;
+    const line = `${new Date().toLocaleDateString()}: ${t.title}: ${r.kind === 'better' ? 'fix helped' : r.kind === 'worse' ? 'fix made it worse' : 'fix made no difference'} (${t.before.toFixed(1)} → ${r.after.toFixed(1)} dB)`;
+    venue().notes = (venue().notes ? venue().notes + '\n' : '') + line;
+    save();
+    e.target.textContent = 'Added';
+    e.target.disabled = true;
+  }
+});
+
+function drawDev(dev) {
+  const cv = $('cDev');
+  if (!dev || !cv.clientWidth) return;
+  const { g, w, h } = canvasCtx(cv);
+  const padB = 16, bw = w / THIRD_OCT.length, mid = (h - padB) / 2, sc = (h - padB) / 2 / 12;
+  g.strokeStyle = C.line;
+  for (const v of [-6, 6]) { g.beginPath(); g.moveTo(0, mid - v * sc); g.lineTo(w, mid - v * sc); g.stroke(); }
+  g.fillStyle = C.mute; g.fillText('+6', 2, mid - 6 * sc - 2); g.fillText('−6', 2, mid + 6 * sc - 2);
+  THIRD_OCT.forEach((f, j) => {
+    const d = Math.max(-12, Math.min(12, dev[j]));
+    g.fillStyle = Math.abs(d) > 3 ? C.warn : C.acc;
+    const y0 = mid, y1 = mid - d * sc;
+    g.fillRect(j * bw + 1, Math.min(y0, y1), bw - 2, Math.max(1, Math.abs(y1 - y0)));
+    if ([63, 250, 1000, 4000, 16000].includes(f)) { g.fillStyle = C.mute; g.textAlign = 'center'; g.fillText(fmtHz(f), j * bw + bw / 2, h - 3); g.textAlign = 'start'; }
+  });
+  g.strokeStyle = C.ink; g.beginPath(); g.moveTo(0, mid); g.lineTo(w, mid); g.stroke();
+}
+
+// ---- sound check ----
+function renderSoundCheck() {
+  const P = profiles();
+  const act = state.members.filter((m) => m.active);
+  $('scList').innerHTML = act.map((m) => {
+    const p = P[m.id];
+    const cap = scCapture?.id === m.id;
+    const n = cap ? engine.seconds.length - scCapture.start : 0;
+    const adv = p ? instrumentAdvice(m, p) : [];
+    return `<div class="card sc"><div class="cardHead"><span><b>${esc(m.name)}</b> <span class="small">${esc(TYPES[m.type])}</span></span>
+      <button class="btn small ${cap ? 'on' : 'primary'}" data-sc="${m.id}">${cap ? 'Cancel' : p ? 'Check again' : 'Check'}</button></div>
+      ${cap ? `<p class="small">Listening to ${esc(m.name)} alone: ${Math.min(n, scCapture.need)} of ${scCapture.need} s</p><div class="prog"><i style="width:${(100 * Math.min(n, scCapture.need)) / scCapture.need}%"></i></div>` : ''}
+      ${p ? `<p class="small">Checked ${new Date(p.date).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · ${p.leq.toFixed(1)} dB(A) at the mix position</p>
+        ${adv.length ? `<ul>${adv.map((a) => `<li class="s${a.sev}"><b>${esc(a.title)}</b><i>Sounds like: ${esc(a.hear)}</i>${esc(a.fix)}<i>${esc(a.what)}</i></li>`).join('')}</ul>` : '<p class="ok">Sounds typical for this instrument: no EQ problems found.</p>'}`
+        : cap ? '' : '<p class="small">Not checked yet.</p>'}
+    </div>`;
+  }).join('');
+  const match = levelMatching(state.members, P);
+  $('scMatch').innerHTML = match.length
+    ? `<div class="card sc"><h3>Level matching</h3><ul>${match.map((a) => `<li class="s${a.sev}"><b>${esc(a.title)}</b><i>${esc(a.what)}</i>${esc(a.fix)}</li>`).join('')}</ul></div>`
+    : '';
+}
+$('scList').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-sc]');
+  if (!b) return;
+  const id = b.dataset.sc;
+  if (scCapture?.id === id) { scCapture = null; renderSoundCheck(); return; }
+  if (!engine.running) { await ask('Start the microphone first (top right), then tap Check while the player plays alone.', { cancel: false }); return; }
+  scCapture = { id, start: engine.seconds.length, need: 10 };
+  renderSoundCheck();
+});
+function soundCheckSecond() {
+  if (!scCapture) return;
+  if (!engine.running) { scCapture = null; renderSoundCheck(); return; }
+  const n = engine.seconds.length - scCapture.start;
+  if (n >= scCapture.need) {
+    const avg = engine.bandAverage(scCapture.need);
+    if (avg) {
+      profiles()[scCapture.id] = { db: avg.db, leq: engine.leq(scCapture.need), date: Date.now() };
+      save();
+    }
+    scCapture = null;
+    if (navigator.vibrate) navigator.vibrate(120);
+  }
+  if (view === 'advice' && S.advMode === 'sc') renderSoundCheck();
+}
+$('btnScClear').onclick = async () => {
+  if (!(await ask(`Clear all sound-check results for “${venue().name}”?`))) return;
+  venue().profiles = {};
+  save(); renderSoundCheck();
+};
 
 // ---------- BAND ----------
 function renderBand() {
@@ -515,6 +670,26 @@ requestAnimationFrame(loop);
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
   navigator.serviceWorker.register('sw.js').catch(() => { /* offline support unavailable */ });
 }
+
+// Tell the user when a newer version has been published.
+async function checkForUpdate() {
+  try {
+    const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
+    const { version } = await r.json();
+    $('updBar').hidden = !version || version === VERSION;
+  } catch { /* offline: try again later */ }
+}
+$('updBar').onclick = async () => {
+  $('updBar').textContent = 'Updating…';
+  try {
+    for (const k of await caches.keys()) await caches.delete(k);
+    const reg = await navigator.serviceWorker?.getRegistration();
+    await reg?.update();
+  } catch { /* reload anyway */ }
+  location.reload();
+};
+checkForUpdate();
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkForUpdate(); });
 
 // Handle for troubleshooting from the browser console.
 window.soundpro = { engine, state };
