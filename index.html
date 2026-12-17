@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SoundPro</title>
+<meta name="description" content="Sound engineer's pocket tool: SPL meter, spectrum analyser, feedback finder and mix advice for a live band.">
+<meta name="theme-color" content="#0b0d10">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="SoundPro">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 14v-4M7 18V6M11 21V3M15 16V8M19 13v-2"/></svg>SoundPro</div>
+  <div class="src" id="srcBar">
+    <span class="pill" id="srcPill">Stopped</span>
+    <button class="btn primary" id="btnMic">Start mic</button>
+    <button class="btn" id="btnStop" hidden>Stop</button>
+    <button class="icon" id="btnSetup" aria-label="Setup"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+  </div>
+</header>
+
+<div class="banner" id="alarm" hidden></div>
+<div class="note" id="info" hidden></div>
+
+<main>
+  <!-- Start panel: shown whenever nothing is running -->
+  <section class="start" id="startPanel">
+    <p>Choose what to listen to:</p>
+    <div class="startBtns">
+      <button class="btn primary big" id="btnMic2">Start microphone</button>
+      <button class="btn big" id="btnDemo">Demo band</button>
+      <label class="btn big file">Open a recording<input type="file" id="fileIn" accept="audio/*"></label>
+    </div>
+    <p class="small">Stand at the mixing desk, point the phone's bottom mic at the stage, and take any case off. Demo band plays made-up sample audio so you can try the app.</p>
+  </section>
+
+  <!-- METER -->
+  <section class="view" id="v-meter">
+    <div class="readout">
+      <div class="big" id="mValue">--.-</div>
+      <div class="unit" id="mUnit">dB(A) Fast</div>
+    </div>
+    <div class="bar"><div class="fill" id="mBar"></div><div class="lim" id="mLim"></div><div class="pk" id="mPk"></div></div>
+    <div class="scale"><span>40</span><span>60</span><span>80</span><span>100</span><span>120</span></div>
+    <div class="row">
+      <div class="seg" id="segW" role="group" aria-label="Weighting">
+        <button data-v="A">A</button><button data-v="C">C</button><button data-v="Z">Z</button>
+      </div>
+      <div class="seg" id="segT" role="group" aria-label="Response">
+        <button data-v="F">Fast</button><button data-v="S">Slow</button>
+      </div>
+      <button class="btn" id="btnReset">Reset</button>
+    </div>
+    <div class="tiles">
+      <div class="tile"><span>Leq 1 min</span><b id="tLeq1">--</b></div>
+      <div class="tile" id="tileLim"><span id="tLimLabel">Leq 15 min</span><b id="tLeqL">--</b><small id="tLimSub"></small></div>
+      <div class="tile"><span>Max (Fast)</span><b id="tMax">--</b></div>
+      <div class="tile"><span>Peak (Z)</span><b id="tPeak">--</b></div>
+      <div class="tile"><span>dB(C) Slow</span><b id="tC">--</b></div>
+      <div class="tile"><span>Running</span><b id="tTime">0:00</b></div>
+    </div>
+    <div class="card">
+      <div class="cardHead"><h3>Level history, dB(A) per second</h3>
+        <div class="seg small" id="segH"><button data-v="120">2 min</button><button data-v="900">15 min</button><button data-v="3600">60 min</button></div>
+      </div>
+      <canvas id="cHist" height="160"></canvas>
+    </div>
+  </section>
+
+  <!-- SPECTRUM -->
+  <section class="view" id="v-spectrum">
+    <div class="card">
+      <div class="cardHead"><h3>Third-octave spectrum</h3><span class="small" id="sMax"></span></div>
+      <canvas id="cRta" height="260"></canvas>
+    </div>
+    <p class="small">Tap an instrument to see where it lives in the spectrum:</p>
+    <div class="chips" id="zoneChips"></div>
+    <div id="zoneText" class="small"></div>
+  </section>
+
+  <!-- FEEDBACK -->
+  <section class="view" id="v-feedback">
+    <div class="card">
+      <div class="cardHead"><h3>Feedback finder</h3><label class="tog" id="demoFbWrap" hidden><input type="checkbox" id="demoFb"> Simulate feedback</label></div>
+      <canvas id="cFft" height="180"></canvas>
+      <div id="fbList" class="fbList"></div>
+    </div>
+    <div class="card">
+      <div class="cardHead"><h3>Ring-out log</h3><button class="btn small" id="btnFbClear">Clear</button></div>
+      <p class="small">Frequencies that held for 2.5 s or more. When ringing out monitors, push the gain slowly, note each tone, cut it, and repeat.</p>
+      <div id="fbLog"></div>
+    </div>
+    <p class="small">Held notes, such as a keyboard pad, can look like feedback. Real feedback stays at exactly the same pitch and keeps growing.</p>
+  </section>
+
+  <!-- ADVICE -->
+  <section class="view" id="v-advice">
+    <div class="row wrap">
+      <label class="field">Compare with
+        <select id="selTarget"></select>
+      </label>
+      <label class="field">Listen over
+        <select id="selWin"><option value="10">Last 10 s</option><option value="20" selected>Last 20 s</option><option value="45">Last 45 s</option></select>
+      </label>
+      <button class="btn" id="btnFreeze">Freeze</button>
+    </div>
+    <div class="card">
+      <div class="cardHead"><h3>Tonal balance vs target</h3><span class="small" id="aBasis"></span></div>
+      <div id="balance" class="balance"></div>
+    </div>
+    <div id="adviceList"></div>
+    <div class="card">
+      <h3>Reference for this venue</h3>
+      <p class="small">The best target is a sound you like, measured with this phone in this room. Play a well-mixed song through the PA, or wait for a moment when the band sounds right, then save it.</p>
+      <div class="row wrap"><button class="btn" id="btnSaveRef">Save last 20 s as reference</button><span class="small" id="refInfo"></span></div>
+    </div>
+    <p class="small">Suggestions are a starting point, not rules. Make one change at a time, then listen again.</p>
+  </section>
+
+  <!-- BAND -->
+  <section class="view" id="v-band">
+    <div class="card">
+      <div class="cardHead"><h3>Venue</h3></div>
+      <div class="row wrap">
+        <select id="selVenue" aria-label="Venue"></select>
+        <button class="btn small" id="btnVenueNew">New venue</button>
+        <button class="btn small" id="btnVenueDel">Delete</button>
+      </div>
+      <label class="field full">Notes for this venue<textarea id="venueNotes" rows="3" placeholder="e.g. Ring at 2.5 kHz on monitor 2; limit 95 dB(A)"></textarea></label>
+    </div>
+    <div class="card">
+      <div class="cardHead"><h3>Line-up</h3><button class="btn small" id="btnAddMember">Add</button></div>
+      <p class="small">Turn off anyone who isn't playing tonight. Advice only mentions active channels.</p>
+      <div id="members"></div>
+      <button class="btn small" id="btnResetBand">Reset to default line-up</button>
+    </div>
+    <div class="card">
+      <div class="cardHead"><h3>Sound check</h3><button class="btn small" id="btnClearChecks">Clear ticks</button></div>
+      <div class="scroll"><table class="checks" id="checks"></table></div>
+    </div>
+  </section>
+
+  <!-- SETUP -->
+  <section class="view" id="v-setup">
+    <div class="card">
+      <h3>Calibration</h3>
+      <p class="small">Phone mics differ. For accurate dB, hold this phone next to a real sound level meter (same weighting) with steady music or pink noise playing, and enter what the meter shows.</p>
+      <div class="row wrap">
+        <label class="field">Reference meter reads (dB)<input type="number" id="calRef" inputmode="decimal" step="0.1"></label>
+        <button class="btn primary" id="btnCal">Calibrate</button>
+      </div>
+      <label class="field">Calibration offset (dB)<input type="number" id="offset" step="0.1"></label>
+      <p class="small" id="calInfo"></p>
+    </div>
+    <div class="card">
+      <h3>Venue limit</h3>
+      <div class="row wrap">
+        <label class="field">Limit dB(A)<input type="number" id="limit" step="1" inputmode="numeric"></label>
+        <label class="field">Averaged over
+          <select id="limitWin"><option value="1">1 min</option><option value="5">5 min</option><option value="15">15 min</option><option value="60">60 min</option></select>
+        </label>
+      </div>
+      <label class="tog"><input type="checkbox" id="vibrate"> Vibrate when over the limit (Android)</label>
+    </div>
+    <div class="card">
+      <h3>Display</h3>
+      <label class="tog"><input type="checkbox" id="wake"> Keep screen on while measuring</label>
+      <label class="tog"><input type="checkbox" id="bright"> Bright mode for daylight</label>
+      <label class="tog"><input type="checkbox" id="demoListen"> Play the demo band out loud</label>
+    </div>
+    <div class="card">
+      <h3>Install on your phone</h3>
+      <p class="small"><b>Samsung / Android (Chrome):</b> menu (⋮) → Add to home screen or Install app.<br><b>iPhone (Safari):</b> Share button → Add to Home Screen.</p>
+      <p class="small">Mic accuracy: after calibration, expect about ±2–3 dB. Phone mics are weak below about 100 Hz and can overload above about 115–120 dB.</p>
+      <p class="small" id="ver"></p>
+    </div>
+  </section>
+</main>
+
+<nav class="tabs" id="tabs">
+  <a href="#meter" data-v="meter"><svg viewBox="0 0 24 24"><path d="M4 18a8 8 0 1 1 16 0"/><path d="M12 18l4-6"/></svg>Meter</a>
+  <a href="#spectrum" data-v="spectrum"><svg viewBox="0 0 24 24"><path d="M4 20v-6M9 20V8M14 20v-9M19 20V5"/></svg>Spectrum</a>
+  <a href="#feedback" data-v="feedback"><svg viewBox="0 0 24 24"><path d="M3 12h4l2-6 4 12 2-6h6"/></svg>Feedback<i id="fbDot" hidden></i></a>
+  <a href="#advice" data-v="advice"><svg viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z"/></svg>Advice</a>
+  <a href="#band" data-v="band"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><circle cx="17" cy="9" r="2.5"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M15 14.5c3 0 6 1.8 6 5.5"/></svg>Band</a>
+</nav>
+
+<div class="dialog" id="dialog" hidden><div class="dlg"><p id="dlgText"></p><input id="dlgInput" hidden><div class="row end"><button class="btn" id="dlgNo">Cancel</button><button class="btn primary" id="dlgYes">OK</button></div></div></div>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
